@@ -22,14 +22,21 @@ public static class DependencyInjection
 {
     public static IServiceCollection AddIdentityInfrastructure(
         this IServiceCollection services,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        bool isProduction = false)
     {
-        var globalConnectionString = configuration.GetConnectionString("IdentityGlobalDb")
-            ?? configuration.GetConnectionString("IdentityDb");
-        if (string.IsNullOrWhiteSpace(globalConnectionString))
-        {
-            throw new InvalidOperationException("Falta ConnectionStrings:IdentityGlobalDb.");
-        }
+        var tenantDbSection = configuration.GetSection(TenantDatabasesOptions.SectionName);
+        services.Configure<TenantDatabasesOptions>(tenantDbSection);
+        var tenantDbOptions = tenantDbSection.Get<TenantDatabasesOptions>() ?? new TenantDatabasesOptions();
+
+        var globalDbSection = configuration.GetSection(GlobalDatabaseOptions.SectionName);
+        services.Configure<GlobalDatabaseOptions>(globalDbSection);
+        var globalDbOptions = globalDbSection.Get<GlobalDatabaseOptions>() ?? new GlobalDatabaseOptions();
+
+        var globalConnectionString = globalDbOptions.ResolveAndValidateConnectionString(
+            configuration,
+            tenantDbOptions,
+            isProduction);
 
         services.AddDbContextFactory<GlobalIdentityDbContext>(options =>
             options.UseNpgsql(
@@ -50,9 +57,22 @@ public static class DependencyInjection
         var jwtCryptoMaterial = JwtCryptoMaterial.Create(jwtOptions);
         services.AddSingleton(jwtCryptoMaterial);
 
-        services.Configure<PlatformOptions>(configuration.GetSection(PlatformOptions.SectionName));
-        services.Configure<EmailOptions>(configuration.GetSection(EmailOptions.SectionName));
-        services.Configure<TenantDatabasesOptions>(configuration.GetSection(TenantDatabasesOptions.SectionName));
+        var platformSection = configuration.GetSection(PlatformOptions.SectionName);
+        services.Configure<PlatformOptions>(platformSection);
+        var platformOptions = platformSection.Get<PlatformOptions>() ?? new PlatformOptions();
+
+        var emailSection = configuration.GetSection(EmailOptions.SectionName);
+        services.Configure<EmailOptions>(emailSection);
+        var emailOptions = emailSection.Get<EmailOptions>() ?? new EmailOptions();
+        emailOptions.Validate(isProduction);
+
+        var bootstrapSection = configuration.GetSection(SuperAdminBootstrapOptions.SectionName);
+        services.Configure<SuperAdminBootstrapOptions>(bootstrapSection);
+        var bootstrapOptions = bootstrapSection.Get<SuperAdminBootstrapOptions>() ?? new SuperAdminBootstrapOptions();
+        if (bootstrapOptions.Enabled)
+        {
+            _ = bootstrapOptions.ValidateAndReadPassword();
+        }
 
         services.AddSingleton<PostgreSqlTlsTrustResolver>();
         services.AddSingleton<ITenantConnectionResolver, TenantConnectionResolver>();
@@ -71,15 +91,14 @@ public static class DependencyInjection
         services.AddScoped<IRefreshTokenRepository, EfRefreshTokenRepository>();
         services.AddScoped<IProvisioningRecordRepository, EfProvisioningRecordRepository>();
 
-        var platformOptions = configuration.GetSection(PlatformOptions.SectionName).Get<PlatformOptions>()
-            ?? new PlatformOptions();
         if (string.Equals(platformOptions.Mode, "Grpc", StringComparison.OrdinalIgnoreCase))
         {
-            if (string.IsNullOrWhiteSpace(platformOptions.InternalServiceKey) ||
-                Encoding.UTF8.GetByteCount(platformOptions.InternalServiceKey.Trim()) < 16)
+            var serviceKey = platformOptions.ResolveInternalServiceKey();
+            if (string.IsNullOrWhiteSpace(serviceKey) ||
+                Encoding.UTF8.GetByteCount(serviceKey) < 16)
             {
                 throw new InvalidOperationException(
-                    "Platform:InternalServiceKey debe tener al menos 16 bytes UTF-8 cuando Platform:Mode=Grpc.");
+                    "Platform:InternalServiceKey (o InternalServiceKeyFilePath) debe tener al menos 16 bytes UTF-8 cuando Platform:Mode=Grpc.");
             }
 
             services.AddSingleton(sp =>

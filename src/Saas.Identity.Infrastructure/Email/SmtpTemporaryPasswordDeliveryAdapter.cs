@@ -66,7 +66,8 @@ public sealed class SmtpTemporaryPasswordDeliveryAdapter(
 
             if (!string.IsNullOrWhiteSpace(opts.Username))
             {
-                client.Credentials = new NetworkCredential(opts.Username, opts.Password);
+                var password = opts.ResolvePassword();
+                client.Credentials = new NetworkCredential(opts.Username, password);
             }
 
             await client.SendMailAsync(mail, cancellationToken);
