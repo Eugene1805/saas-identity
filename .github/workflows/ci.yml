@@ -123,7 +123,10 @@ jobs:
             -days 2 \
             -subj "/CN=saas-identity-ci" \
             -addext "subjectAltName=DNS:saas-identity-ci,DNS:localhost,IP:127.0.0.1" >/dev/null 2>&1
-          chmod 644 "${CI_KEY_DIR}/grpc-server.crt" "${CI_KEY_DIR}/grpc-server.key"
+          sudo chgrp 1654 "${CI_KEY_DIR}" "${CI_KEY_DIR}/grpc-server.key"
+          chmod 750 "${CI_KEY_DIR}"
+          chmod 644 "${CI_KEY_DIR}/grpc-server.crt"
+          chmod 640 "${CI_KEY_DIR}/grpc-server.key"
 
           docker network create saas-identity-ci-net
 
