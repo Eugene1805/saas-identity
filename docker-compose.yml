@@ -96,13 +96,25 @@ services:
       Jwt__RefreshTokenDays: 7
       Ports__Http: 8080
       Ports__Grpc: 8082
-      InternalGrpc__ApiKey: ${INTERNAL_GRPC_API_KEY:?Set INTERNAL_GRPC_API_KEY in .env}
+      InternalGrpc__RequireTls: ${INTERNAL_GRPC_REQUIRE_TLS:-false}
+      InternalGrpc__ServerCertificatePath: ${INTERNAL_GRPC_CERT_PATH:-}
+      InternalGrpc__ServerPrivateKeyPath: ${INTERNAL_GRPC_KEY_PATH:-}
+      InternalGrpc__ApiKey: ${INTERNAL_GRPC_API_KEY:-}
+      InternalGrpc__ProvisioningApiKey: ${INTERNAL_GRPC_PROVISIONING_KEY:-}
+      InternalGrpc__DirectoryConsumerKeys__Platform: ${INTERNAL_GRPC_DIR_PLATFORM_KEY:-}
+      InternalGrpc__DirectoryConsumerKeys__Clinical: ${INTERNAL_GRPC_DIR_CLINICAL_KEY:-}
       Email__Mode: ${EMAIL_MODE:-LogOnly}
       Email__FromAddress: ${EMAIL_FROM_ADDRESS:-no-reply@vital.demo}
+      Email__PasswordFilePath: ${EMAIL_PASSWORD_FILE_PATH:-}
       Platform__Mode: ${PLATFORM_MODE:-Local}
-      Platform__GrpcAddress: ${PLATFORM_GRPC_ADDRESS:-http://platform-api:8092}
-      Platform__InternalServiceKey: ${INTERNAL_GRPC_API_KEY:?Set INTERNAL_GRPC_API_KEY in .env}
+      Platform__GrpcAddress: ${PLATFORM_GRPC_ADDRESS:-https://platform-api:8092}
+      Platform__ServerCaCertificatePath: ${PLATFORM_SERVER_CA_CERT_PATH:-}
+      Platform__InternalServiceKey: ${PLATFORM_INTERNAL_SERVICE_KEY:-}
+      Platform__InternalServiceKeyFilePath: ${PLATFORM_INTERNAL_SERVICE_KEY_FILE:-}
       Platform__TimeoutSeconds: 3
+      SuperAdminBootstrap__Enabled: ${SUPER_ADMIN_BOOTSTRAP_ENABLED:-false}
+      SuperAdminBootstrap__Email: ${SUPER_ADMIN_BOOTSTRAP_EMAIL:-superadmin@vital.demo}
+      SuperAdminBootstrap__PasswordFilePath: ${SUPER_ADMIN_BOOTSTRAP_PASSWORD_FILE:-}
       SeedDemoData: ${SEED_DEMO_DATA:-false}
       DemoSeed__Password: ${DEMO_SEED_PASSWORD:-}
       OpenApi__Enabled: ${OPENAPI_ENABLED:-true}

@@ -1,21 +1,18 @@
 # saas-identity
 
-Microservicio **Identity** de **Vital** (Plataforma SaaS Gestión Hospitalaria), implementado en **.NET 10** con **Arquitectura Hexagonal (Puertos y Adaptadores)**, persistencia multitenant conforme a **ADR-0002 (Alternativa B: una base PostgreSQL independiente por clínica + base global privada de Identity)**, sesiones con **JWT Bearer + Refresh Tokens rotables autoverificados**, documentación **OpenAPI / Scalar**, servidor **gRPC (`h2c`)** y pruebas **xUnit** + integración multi-PostgreSQL + **Postman / Newman**.
+Microservicio **Identity** de **Vital** (Plataforma SaaS Gestión Hospitalaria), implementado en **.NET 10** con **Arquitectura Hexagonal (Puertos y Adaptadores)**, persistencia multitenant conforme a **ADR-0002 (Alternativa B: una base PostgreSQL independiente por clínica + base global privada de Identity)**, sesiones con **JWT Bearer RS256 + Refresh Tokens rotables autoverificados**, documentación **OpenAPI / Scalar**, servidor **gRPC HTTP/2 con TLS** (`IdentityProvisioningService` e `IdentityDirectoryService`), validación PostgreSQL `VerifyFull` y primera vinculación atómica (`identity.tenant_metadata`).
 
 ## Arquitectura Hexagonal y Topología Multitenant
 
 ```text
 protos/
   platform_identity/v1/          # Contrato Protobuf congelado compartido con saas-platform
+  identity_directory/v1/         # Contrato IdentityDirectoryService para Platform y servicios clinicos
 src/
-  Saas.Identity.Domain/          # Entidades, IdentityStoreScope, políticas puras (CU-12, CU-13, CU-14, contraseñas, lockout), reloj GMT-6, Result<T>
-  Saas.Identity.Application/     # Puertos con ámbito explícito, ITenantDatabaseMigratorPort y casos de uso Auth, Personal y Provisioning
-  Saas.Identity.Infrastructure/  # GlobalIdentityDbContext, TenantIdentityDbContext, migraciones separadas (Global/Tenant), TenantConnectionResolver (CNPG/env), PBKDF2, JWT/HMAC, Email y cliente gRPC Platform
-  Saas.Identity.Api/             # Minimal APIs HTTP (:8080), OpenAPI/Scalar, probes K8s y Servidor gRPC fail-closed HTTP/2 (:8082) + Reflection
-tests/
-  Saas.Identity.UnitTests/       # Pruebas unitarias xUnit de dominio, casos de uso, lockout, resolución de conexiones CNPG, correo y gRPC
-  Saas.Identity.IntegrationTests/# Pruebas reales multi-PostgreSQL (Testcontainers / 5 instancias) de aislamiento físico, concurrencia y failover
-  postman/                       # Colección y entorno para Postman / Newman
+  Saas.Identity.Domain/          # Entidades, IdentityStoreScope, politicas puras (CU-12, CU-13, CU-14, contrasenas, lockout), reloj GMT-6, Result<T>
+  Saas.Identity.Application/     # Puertos con ambito explicito, ITenantDatabaseMigratorPort y casos de uso Auth, Directory, Personal y Provisioning
+  Saas.Identity.Infrastructure/  # GlobalIdentityDbContext, TenantIdentityDbContext, tenant_metadata binding, PostgreSQL VerifyFull CA trust, RS256, Email SMTP y cliente gRPC TLS Platform
+  Saas.Identity.Api/             # Minimal APIs HTTP (:8080), OpenAPI/Scalar, probes K8s y Servidor gRPC HTTP/2 TLS (:8082)
 ```
 
 Regla de dependencias: `Api -> Application -> Domain` y `Infrastructure -> Application -> Domain`. El núcleo (`Domain` + `Application`) no depende de frameworks HTTP, Entity Framework, SMTP ni PostgreSQL.
@@ -40,7 +37,7 @@ docker compose up -d --build
   - `clinica-valle` (`10000000-0000-0000-0000-000000000002`): `127.0.0.1:5437` (`vital_identity_valle`)
   - `clinica-aurora` (`10000000-0000-0000-0000-000000000003`): `127.0.0.1:5438` (`vital_identity_aurora`)
 - **API HTTP Identity:** `http://127.0.0.1:8081`
-- **Servidor gRPC (`h2c`):** `http://127.0.0.1:5082` (interno contenedor `http://identity-api:8082`, exige `x-internal-service-key` configurado fail-closed)
+- **Servidor gRPC:** `127.0.0.1:5082` (interno contenedor `identity-api:8082`; TLS obligatorio fuera de Development con `InternalGrpc:RequireTls=true`, `ProvisioningApiKey` y `DirectoryConsumerKeys`; ver [`docs/IDENTITY-TLS-AND-PROVISIONING.md`](docs/IDENTITY-TLS-AND-PROVISIONING.md))
 - **Health checks:** `GET /health`, `GET /health/live` (liveness `process-only`) y `GET /health/ready` (readiness contra Global DB)
 - **OpenAPI / Scalar:** `http://127.0.0.1:8081/openapi/v1.json` y `http://127.0.0.1:8081/scalar/v1`
 

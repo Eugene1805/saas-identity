@@ -123,10 +123,17 @@ jobs:
             -days 2 \
             -subj "/CN=saas-identity-ci" \
             -addext "subjectAltName=DNS:saas-identity-ci,DNS:localhost,IP:127.0.0.1" >/dev/null 2>&1
+          openssl req -x509 -newkey rsa:2048 -nodes \
+            -keyout "${CI_KEY_DIR}/untrusted-ca.key" \
+            -out "${CI_KEY_DIR}/untrusted-ca.crt" \
+            -days 2 \
+            -subj "/CN=vital-ci-untrusted-ca" \
+            -addext "basicConstraints=critical,CA:TRUE" \
+            -addext "keyUsage=critical,keyCertSign,cRLSign" >/dev/null 2>&1
           sudo chgrp 1654 "${CI_KEY_DIR}" "${CI_KEY_DIR}/grpc-server.key"
           chmod 750 "${CI_KEY_DIR}"
-          chmod 644 "${CI_KEY_DIR}/grpc-server.crt"
-          chmod 640 "${CI_KEY_DIR}/grpc-server.key"
+          chmod 644 "${CI_KEY_DIR}/grpc-server.crt" "${CI_KEY_DIR}/untrusted-ca.crt"
+          chmod 640 "${CI_KEY_DIR}/grpc-server.key" "${CI_KEY_DIR}/untrusted-ca.key"
 
           docker network create saas-identity-ci-net
 
@@ -242,8 +249,24 @@ jobs:
           docker run --rm \
             --network saas-identity-ci-net \
             -v "${CI_KEY_DIR}/grpc-server.crt:/etc/vital/ca.crt:ro" \
+            -v "${GITHUB_WORKSPACE}/protos:/protos:ro" \
             fullstorydev/grpcurl:latest \
             -cacert /etc/vital/ca.crt \
+            -import-path /protos \
+            -proto platform_identity/v1/platform_identity.proto \
+            -H "x-internal-service-key: ${CI_GRPC_KEY}" \
+            -d '{"tenant_id":"10000000-0000-0000-0000-000000000003","provisioning_request_id":"prov-ci-aurora-001","clinic_slug":"clinica-aurora","clinic_name":"Unidad Clinica Aurora","admin_full_name":"Mtro. Ernesto Cardenas","admin_email":"admin@aurora.vital.demo"}' \
+            saas-identity-ci:8082 vital.platform_identity.v1.IdentityProvisioningService/ProvisionInitialClinicAdmin
+
+          # Idempotent replay verification
+          docker run --rm \
+            --network saas-identity-ci-net \
+            -v "${CI_KEY_DIR}/grpc-server.crt:/etc/vital/ca.crt:ro" \
+            -v "${GITHUB_WORKSPACE}/protos:/protos:ro" \
+            fullstorydev/grpcurl:latest \
+            -cacert /etc/vital/ca.crt \
+            -import-path /protos \
+            -proto platform_identity/v1/platform_identity.proto \
             -H "x-internal-service-key: ${CI_GRPC_KEY}" \
             -d '{"tenant_id":"10000000-0000-0000-0000-000000000003","provisioning_request_id":"prov-ci-aurora-001","clinic_slug":"clinica-aurora","clinic_name":"Unidad Clinica Aurora","admin_full_name":"Mtro. Ernesto Cardenas","admin_email":"admin@aurora.vital.demo"}' \
             saas-identity-ci:8082 vital.platform_identity.v1.IdentityProvisioningService/ProvisionInitialClinicAdmin
@@ -251,11 +274,49 @@ jobs:
           docker run --rm \
             --network saas-identity-ci-net \
             -v "${CI_KEY_DIR}/grpc-server.crt:/etc/vital/ca.crt:ro" \
+            -v "${GITHUB_WORKSPACE}/protos:/protos:ro" \
             fullstorydev/grpcurl:latest \
             -cacert /etc/vital/ca.crt \
+            -import-path /protos \
+            -proto identity_directory/v1/identity_directory.proto \
             -H "x-internal-service-key: ${CI_CLINICAL_DIR_KEY}" \
             -d '{"tenant_id":"10000000-0000-0000-0000-000000000001","specialist_id":"20000000-0000-0000-0000-000000000003"}' \
             saas-identity-ci:8082 vital.identity_directory.v1.IdentityDirectoryService/GetSpecialist
+
+          # Negative check: plaintext h2c must fail
+          if docker run --rm --network saas-identity-ci-net \
+            -v "${GITHUB_WORKSPACE}/protos:/protos:ro" \
+            fullstorydev/grpcurl:latest \
+            -plaintext \
+            -import-path /protos \
+            -proto platform_identity/v1/platform_identity.proto \
+            -H "x-internal-service-key: ${CI_GRPC_KEY}" \
+            -d '{"tenant_id":"10000000-0000-0000-0000-000000000003","provisioning_request_id":"prov-ci-aurora-001","clinic_slug":"clinica-aurora","clinic_name":"Unidad Clinica Aurora","admin_full_name":"Mtro. Ernesto Cardenas","admin_email":"admin@aurora.vital.demo"}' \
+            saas-identity-ci:8082 vital.platform_identity.v1.IdentityProvisioningService/ProvisionInitialClinicAdmin >/dev/null 2>&1; then
+            echo "ERROR: plaintext gRPC call succeeded unexpectedly"
+            exit 1
+          fi
+
+          # Negative check: untrusted CA must fail
+          if docker run --rm --network saas-identity-ci-net \
+            -v "${CI_KEY_DIR}/untrusted-ca.crt:/etc/vital/untrusted.crt:ro" \
+            -v "${GITHUB_WORKSPACE}/protos:/protos:ro" \
+            fullstorydev/grpcurl:latest \
+            -cacert /etc/vital/untrusted.crt \
+            -import-path /protos \
+            -proto identity_directory/v1/identity_directory.proto \
+            -H "x-internal-service-key: ${CI_CLINICAL_DIR_KEY}" \
+            -d '{"tenant_id":"10000000-0000-0000-0000-000000000001","specialist_id":"20000000-0000-0000-0000-000000000003"}' \
+            saas-identity-ci:8082 vital.identity_directory.v1.IdentityDirectoryService/GetSpecialist >/dev/null 2>&1; then
+            echo "ERROR: untrusted CA gRPC call succeeded unexpectedly"
+            exit 1
+          fi
+
+          AURORA_META=$(docker exec -e "PGPASSWORD=${AURORA_PASS}" saas-identity-ci-aurora-db \
+            psql -h 127.0.0.1 -p 5432 -U vital_identity_aurora -d vital_identity_aurora -tAc \
+            "SELECT COUNT(*) FROM identity.tenant_metadata WHERE tenant_id = '10000000-0000-0000-0000-000000000003';")
+          echo "AURORA_META=${AURORA_META}"
+          [ "${AURORA_META}" = "1" ]
 
       - name: Save validated image artifact (main push only)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
