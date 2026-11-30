@@ -324,6 +324,33 @@ namespace Saas.Identity.Infrastructure.Persistence.Migrations.Tenant
                     b.ToTable("role_audit_entries", "identity");
                 });
 
+            modelBuilder.Entity("Saas.Identity.Infrastructure.Persistence.TenantMetadataRow", b =>
+                {
+                    b.Property<int>("SingletonId")
+                        .HasColumnType("integer")
+                        .HasColumnName("singleton_id");
+
+                    b.Property<string>("InitialProvisioningRequestId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("initial_provisioning_request_id");
+
+                    b.Property<DateTimeOffset>("InitializedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("initialized_at_utc");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("SingletonId");
+
+                    b.ToTable("tenant_metadata", "identity", t =>
+                        {
+                            t.HasCheckConstraint("ck_identity_tenant_metadata_singleton", "singleton_id = 1");
+                        });
+                });
+
             modelBuilder.Entity("Saas.Identity.Domain.Entities.IdentityAccount", b =>
                 {
                     b.OwnsOne("Saas.Identity.Domain.ValueObjects.ProfessionalAttribution", "ProfessionalAttribution", b1 =>

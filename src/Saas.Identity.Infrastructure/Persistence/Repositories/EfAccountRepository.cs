@@ -8,7 +8,8 @@ namespace Saas.Identity.Infrastructure.Persistence.Repositories;
 
 internal sealed class EfAccountRepository(
     IDbContextFactory<GlobalIdentityDbContext> globalDbContextFactory,
-    ITenantDbContextFactory tenantDbContextFactory) : IAccountRepository
+    ITenantDbContextFactory tenantDbContextFactory,
+    ITenantDatabaseMigratorPort tenantDatabaseMigrator) : IAccountRepository
 {
     public Task<IdentityAccount?> FindByClinicEmailAsync(
         Guid tenantId,
@@ -17,12 +18,14 @@ internal sealed class EfAccountRepository(
     {
         return TenantPersistenceHelper.ExecuteAsync(
             tenantDbContextFactory,
+            tenantDatabaseMigrator,
             tenantId,
             db => db.Accounts
                 .AsNoTracking()
                 .FirstOrDefaultAsync(
                     a => a.TenantId == tenantId && a.NormalizedEmail == normalizedEmail,
-                    cancellationToken));
+                    cancellationToken),
+            cancellationToken);
     }
 
     public async Task<IdentityAccount?> FindPlatformByEmailAsync(
@@ -53,12 +56,14 @@ internal sealed class EfAccountRepository(
         var tenantId = scope.TenantId!.Value;
         return await TenantPersistenceHelper.ExecuteAsync(
             tenantDbContextFactory,
+            tenantDatabaseMigrator,
             tenantId,
             db => db.Accounts
                 .AsNoTracking()
                 .FirstOrDefaultAsync(
                     a => a.TenantId == tenantId && a.Id == accountId,
-                    cancellationToken));
+                    cancellationToken),
+            cancellationToken);
     }
 
     public async Task<IReadOnlyList<IdentityAccount>> FindByIdsInTenantAsync(
@@ -79,11 +84,13 @@ internal sealed class EfAccountRepository(
 
         return await TenantPersistenceHelper.ExecuteAsync<IReadOnlyList<IdentityAccount>>(
             tenantDbContextFactory,
+            tenantDatabaseMigrator,
             tenantId,
             async db => await db.Accounts
                 .AsNoTracking()
                 .Where(a => a.TenantId == tenantId && distinctIds.Contains(a.Id))
-                .ToListAsync(cancellationToken));
+                .ToListAsync(cancellationToken),
+            cancellationToken);
     }
 
     public Task<IReadOnlyList<IdentityAccount>> ListByTenantAsync(
@@ -92,12 +99,14 @@ internal sealed class EfAccountRepository(
     {
         return TenantPersistenceHelper.ExecuteAsync<IReadOnlyList<IdentityAccount>>(
             tenantDbContextFactory,
+            tenantDatabaseMigrator,
             tenantId,
             async db => await db.Accounts
                 .AsNoTracking()
                 .Where(a => a.TenantId == tenantId)
                 .OrderByDescending(a => a.CreatedAtUtc)
-                .ToListAsync(cancellationToken));
+                .ToListAsync(cancellationToken),
+            cancellationToken);
     }
 
     public Task<IReadOnlyDictionary<Guid, IReadOnlyList<RoleAuditEntry>>> ListRoleAuditByTenantAsync(
@@ -106,6 +115,7 @@ internal sealed class EfAccountRepository(
     {
         return TenantPersistenceHelper.ExecuteAsync<IReadOnlyDictionary<Guid, IReadOnlyList<RoleAuditEntry>>>(
             tenantDbContextFactory,
+            tenantDatabaseMigrator,
             tenantId,
             async db =>
             {
@@ -120,7 +130,8 @@ internal sealed class EfAccountRepository(
                     .ToDictionary(
                         g => g.Key,
                         g => (IReadOnlyList<RoleAuditEntry>)g.ToList());
-            });
+            },
+            cancellationToken);
     }
 
     public Task<IReadOnlyList<RoleAuditEntry>> ListRoleAuditForAccountAsync(
@@ -130,12 +141,14 @@ internal sealed class EfAccountRepository(
     {
         return TenantPersistenceHelper.ExecuteAsync<IReadOnlyList<RoleAuditEntry>>(
             tenantDbContextFactory,
+            tenantDatabaseMigrator,
             tenantId,
             async db => await db.RoleAuditEntries
                 .AsNoTracking()
                 .Where(r => r.TenantId == tenantId && r.AccountId == accountId)
                 .OrderByDescending(r => r.OccurredAtUtc)
-                .ToListAsync(cancellationToken));
+                .ToListAsync(cancellationToken),
+            cancellationToken);
     }
 
     public Task<int> CountActiveByTenantAsync(
@@ -144,8 +157,10 @@ internal sealed class EfAccountRepository(
     {
         return TenantPersistenceHelper.ExecuteAsync(
             tenantDbContextFactory,
+            tenantDatabaseMigrator,
             tenantId,
-            db => db.Accounts.CountAsync(a => a.TenantId == tenantId && a.Active, cancellationToken));
+            db => db.Accounts.CountAsync(a => a.TenantId == tenantId && a.Active, cancellationToken),
+            cancellationToken);
     }
 
     public Task<int> CountActiveAdminsByTenantAsync(
@@ -154,10 +169,12 @@ internal sealed class EfAccountRepository(
     {
         return TenantPersistenceHelper.ExecuteAsync(
             tenantDbContextFactory,
+            tenantDatabaseMigrator,
             tenantId,
             db => db.Accounts.CountAsync(
                 a => a.TenantId == tenantId && a.Active && a.Role == OrgRole.ADMIN_CLINICA,
-                cancellationToken));
+                cancellationToken),
+            cancellationToken);
     }
 
     public async Task AddAsync(
@@ -178,12 +195,14 @@ internal sealed class EfAccountRepository(
         var tenantId = scope.TenantId!.Value;
         await TenantPersistenceHelper.ExecuteAsync(
             tenantDbContextFactory,
+            tenantDatabaseMigrator,
             tenantId,
             async db =>
             {
                 await db.Accounts.AddAsync(account, cancellationToken);
                 await db.SaveChangesAsync(cancellationToken);
-            });
+            },
+            cancellationToken);
     }
 
     public async Task UpdateAsync(
@@ -207,6 +226,7 @@ internal sealed class EfAccountRepository(
         var tenantId = scope.TenantId!.Value;
         await TenantPersistenceHelper.ExecuteAsync(
             tenantDbContextFactory,
+            tenantDatabaseMigrator,
             tenantId,
             async db =>
             {
@@ -215,7 +235,8 @@ internal sealed class EfAccountRepository(
                     cancellationToken);
                 TenantPersistenceHelper.SyncAccountState(db, tracked, account);
                 await db.SaveChangesAsync(cancellationToken);
-            });
+            },
+            cancellationToken);
     }
 
     public Task UpdateWithRoleAuditAsync(
@@ -228,11 +249,12 @@ internal sealed class EfAccountRepository(
         EnsureScopeMatch(scope, account);
         if (auditEntry.TenantId != tenantId)
         {
-            throw new InvalidOperationException("La entrada de auditoría no coincide con el tenant de destino.");
+            throw new InvalidOperationException("La entrada de auditoria no coincide con el tenant de destino.");
         }
 
         return TenantPersistenceHelper.ExecuteAsync(
             tenantDbContextFactory,
+            tenantDatabaseMigrator,
             tenantId,
             async db =>
             {
@@ -242,14 +264,15 @@ internal sealed class EfAccountRepository(
                 TenantPersistenceHelper.SyncAccountState(db, tracked, account);
                 await db.RoleAuditEntries.AddAsync(auditEntry, cancellationToken);
                 await db.SaveChangesAsync(cancellationToken);
-            });
+            },
+            cancellationToken);
     }
 
     private static void EnsureScopeMatch(IdentityStoreScope scope, IdentityAccount account)
     {
         if (account.TenantId != scope.TenantId)
         {
-            throw new InvalidOperationException("El ámbito de base de datos no coincide con el TenantId de la cuenta.");
+            throw new InvalidOperationException("El ambito de base de datos no coincide con el TenantId de la cuenta.");
         }
     }
 }
