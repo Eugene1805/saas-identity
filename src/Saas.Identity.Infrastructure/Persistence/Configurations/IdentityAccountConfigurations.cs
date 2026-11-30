@@ -54,6 +54,8 @@ internal static class IdentityAccountConfigurationHelper
 
         builder.Ignore(a => a.LinkedSpecialistIds);
         builder.Property<List<Guid>>("_linkedSpecialistIds")
+            .HasField("_linkedSpecialistIds")
+            .UsePropertyAccessMode(PropertyAccessMode.Field)
             .HasColumnName("linked_specialist_ids")
             .HasColumnType("jsonb")
             .HasConversion(linkedConverter, linkedComparer);

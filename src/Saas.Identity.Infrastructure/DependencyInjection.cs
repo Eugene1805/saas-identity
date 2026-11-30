@@ -1,10 +1,12 @@
-using Grpc.Net.Client;
+using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Saas.Contracts.PlatformIdentity.V1;
 using Saas.Identity.Application.Ports;
 using Saas.Identity.Application.UseCases.Auth;
+using Saas.Identity.Application.UseCases.Directory;
 using Saas.Identity.Application.UseCases.Provisioning;
 using Saas.Identity.Application.UseCases.Staff;
 using Saas.Identity.Infrastructure.Email;
@@ -52,6 +54,7 @@ public static class DependencyInjection
         services.Configure<EmailOptions>(configuration.GetSection(EmailOptions.SectionName));
         services.Configure<TenantDatabasesOptions>(configuration.GetSection(TenantDatabasesOptions.SectionName));
 
+        services.AddSingleton<PostgreSqlTlsTrustResolver>();
         services.AddSingleton<ITenantConnectionResolver, TenantConnectionResolver>();
         services.AddSingleton<TenantDataSourcePool>();
         services.AddSingleton<ITenantDbContextFactory, NpgsqlTenantDbContextFactory>();
@@ -72,9 +75,20 @@ public static class DependencyInjection
             ?? new PlatformOptions();
         if (string.Equals(platformOptions.Mode, "Grpc", StringComparison.OrdinalIgnoreCase))
         {
-            services.AddSingleton(_ =>
+            if (string.IsNullOrWhiteSpace(platformOptions.InternalServiceKey) ||
+                Encoding.UTF8.GetByteCount(platformOptions.InternalServiceKey.Trim()) < 16)
             {
-                var channel = GrpcChannel.ForAddress(platformOptions.GrpcAddress);
+                throw new InvalidOperationException(
+                    "Platform:InternalServiceKey debe tener al menos 16 bytes UTF-8 cuando Platform:Mode=Grpc.");
+            }
+
+            services.AddSingleton(sp =>
+            {
+                var logger = sp.GetRequiredService<ILoggerFactory>().CreateLogger("PlatformGrpcChannel");
+                var channel = GrpcTlsChannelFactory.CreateChannel(
+                    platformOptions.GrpcAddress,
+                    platformOptions.ServerCaCertificatePath,
+                    logger);
                 return new TenantAccessService.TenantAccessServiceClient(channel);
             });
             services.AddScoped<ITenantAccessStatePort, GrpcTenantAccessStateAdapter>();
@@ -93,6 +107,9 @@ public static class DependencyInjection
         services.AddScoped<GetCurrentAccountUseCase>();
         services.AddScoped<ChangePasswordUseCase>();
         services.AddScoped<ProvisionInitialClinicAdminUseCase>();
+
+        services.AddScoped<GetAccountAuthorizationContextUseCase>();
+        services.AddScoped<GetSpecialistUseCase>();
 
         services.AddScoped<ListTenantStaffUseCase>();
         services.AddScoped<CreateStaffUseCase>();

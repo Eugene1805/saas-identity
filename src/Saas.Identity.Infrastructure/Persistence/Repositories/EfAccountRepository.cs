@@ -61,6 +61,31 @@ internal sealed class EfAccountRepository(
                     cancellationToken));
     }
 
+    public async Task<IReadOnlyList<IdentityAccount>> FindByIdsInTenantAsync(
+        Guid tenantId,
+        IReadOnlyCollection<Guid> accountIds,
+        CancellationToken cancellationToken = default)
+    {
+        if (tenantId == Guid.Empty || accountIds.Count == 0)
+        {
+            return [];
+        }
+
+        var distinctIds = accountIds.Where(id => id != Guid.Empty).Distinct().ToArray();
+        if (distinctIds.Length == 0)
+        {
+            return [];
+        }
+
+        return await TenantPersistenceHelper.ExecuteAsync<IReadOnlyList<IdentityAccount>>(
+            tenantDbContextFactory,
+            tenantId,
+            async db => await db.Accounts
+                .AsNoTracking()
+                .Where(a => a.TenantId == tenantId && distinctIds.Contains(a.Id))
+                .ToListAsync(cancellationToken));
+    }
+
     public Task<IReadOnlyList<IdentityAccount>> ListByTenantAsync(
         Guid tenantId,
         CancellationToken cancellationToken = default)

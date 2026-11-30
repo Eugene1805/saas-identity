@@ -5,7 +5,7 @@ namespace Saas.Identity.Domain.Entities;
 
 public sealed class IdentityAccount
 {
-    private readonly List<Guid> _linkedSpecialistIds = [];
+    private List<Guid> _linkedSpecialistIds = [];
 
     private IdentityAccount()
     {
@@ -185,7 +185,8 @@ public sealed class IdentityAccount
 
     public void UpdateLinkedSpecialists(IEnumerable<Guid> specialistIds)
     {
+        var distinctIds = specialistIds.Distinct().ToArray();
         _linkedSpecialistIds.Clear();
-        _linkedSpecialistIds.AddRange(specialistIds.Distinct());
+        _linkedSpecialistIds.AddRange(distinctIds);
     }
 }

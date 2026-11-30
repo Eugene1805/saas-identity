@@ -15,6 +15,7 @@ internal static class TenantPersistenceHelper
         IdentityAccount tracked,
         IdentityAccount source)
     {
+        var linkedCopy = source.LinkedSpecialistIds.ToList();
         dbContext.Entry(tracked).CurrentValues.SetValues(source);
         dbContext.Entry(tracked).Reference(a => a.Permissions).TargetEntry?.CurrentValues.SetValues(source.Permissions);
 
@@ -29,7 +30,10 @@ internal static class TenantPersistenceHelper
                 source.Specialty,
                 attributionCopy,
                 source.Permissions);
-            tracked.UpdateLinkedSpecialists(source.LinkedSpecialistIds);
+            tracked.UpdateLinkedSpecialists(linkedCopy);
+            var linkedProp = dbContext.Entry(tracked).Property<List<Guid>>("_linkedSpecialistIds");
+            linkedProp.CurrentValue = linkedCopy;
+            linkedProp.IsModified = true;
         }
     }
 

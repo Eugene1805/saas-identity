@@ -1,7 +1,4 @@
-using System.Security.Cryptography;
-using System.Text;
 using Grpc.Core;
-using Microsoft.Extensions.Options;
 using Saas.Contracts.PlatformIdentity.V1;
 using Saas.Identity.Application.UseCases.Provisioning;
 using DomainStatus = Saas.Identity.Domain.ValueObjects.ProvisioningRecordStatus;
@@ -11,7 +8,7 @@ namespace Saas.Identity.Api.Grpc;
 
 internal sealed class IdentityProvisioningGrpcService(
     ProvisionInitialClinicAdminUseCase useCase,
-    IOptions<InternalGrpcOptions> optionsAccessor,
+    InternalServiceKeyAuthenticator authenticator,
     ILogger<IdentityProvisioningGrpcService> logger)
     : IdentityProvisioningService.IdentityProvisioningServiceBase
 {
@@ -19,28 +16,10 @@ internal sealed class IdentityProvisioningGrpcService(
         ProvisionInitialClinicAdminRequest request,
         ServerCallContext context)
     {
-        var configuredKey = optionsAccessor.Value.ApiKey;
-        if (string.IsNullOrWhiteSpace(configuredKey) ||
-            Encoding.UTF8.GetByteCount(configuredKey) < 16)
-        {
-            logger.LogError(
-                "Llamada gRPC rechazada (fail-closed) porque InternalGrpc:ApiKey no está configurada correctamente (RequestId={RequestId}).",
-                request.ProvisioningRequestId);
-            throw new RpcException(new Status(
-                StatusCode.Unauthenticated,
-                "La credencial interna gRPC del servidor no está configurada correctamente."));
-        }
-
-        var presentedKey = context.RequestHeaders.GetValue("x-internal-service-key");
-        if (string.IsNullOrEmpty(presentedKey) || !FixedTimeEquals(configuredKey, presentedKey))
-        {
-            logger.LogWarning(
-                "Llamada gRPC no autenticada rechazada en ProvisionInitialClinicAdmin (RequestId={RequestId}).",
-                request.ProvisioningRequestId);
-            throw new RpcException(new Status(
-                StatusCode.Unauthenticated,
-                "Credencial interna x-internal-service-key inválida o ausente."));
-        }
+        authenticator.EnsureProvisioningAuthenticated(
+            context.RequestHeaders,
+            logger,
+            nameof(ProvisionInitialClinicAdmin));
 
         if (!Guid.TryParse(request.TenantId, out var tenantId))
         {
@@ -93,11 +72,4 @@ internal sealed class IdentityProvisioningGrpcService(
             DomainStatus.FAILED => ProtoStatus.Failed,
             _ => ProtoStatus.Unspecified,
         };
-
-    private static bool FixedTimeEquals(string expected, string actual)
-    {
-        var expectedBytes = Encoding.UTF8.GetBytes(expected);
-        var actualBytes = Encoding.UTF8.GetBytes(actual);
-        return CryptographicOperations.FixedTimeEquals(expectedBytes, actualBytes);
-    }
 }

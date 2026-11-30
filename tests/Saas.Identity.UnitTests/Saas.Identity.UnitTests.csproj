@@ -14,6 +14,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\Saas.Identity.Api\Saas.Identity.Api.csproj" />
     <ProjectReference Include="..\..\src\Saas.Identity.Domain\Saas.Identity.Domain.csproj" />
     <ProjectReference Include="..\..\src\Saas.Identity.Application\Saas.Identity.Application.csproj" />
     <ProjectReference Include="..\..\src\Saas.Identity.Infrastructure\Saas.Identity.Infrastructure.csproj" />

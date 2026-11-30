@@ -1,11 +1,19 @@
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Npgsql;
 
 namespace Saas.Identity.Infrastructure.Persistence.Tenancy;
 
-public sealed class TenantConnectionResolver(IOptionsMonitor<TenantDatabasesOptions> optionsMonitor)
+public sealed class TenantConnectionResolver(
+    IOptionsMonitor<TenantDatabasesOptions> optionsMonitor,
+    PostgreSqlTlsTrustResolver? tlsTrustResolver = null,
+    ILogger<TenantConnectionResolver>? logger = null)
     : ITenantConnectionResolver
 {
+    private readonly PostgreSqlTlsTrustResolver _tlsTrustResolver = tlsTrustResolver ?? new PostgreSqlTlsTrustResolver(optionsMonitor);
+    private readonly ILogger _logger = logger ?? (ILogger)NullLogger.Instance;
+
     public bool TryResolveConnectionString(Guid tenantId, out string connectionString)
     {
         connectionString = string.Empty;
@@ -18,9 +26,9 @@ public sealed class TenantConnectionResolver(IOptionsMonitor<TenantDatabasesOpti
 
         if (!string.IsNullOrWhiteSpace(opts.SecretsDirectory) && Directory.Exists(opts.SecretsDirectory))
         {
-            if (TryResolveFromSecretsDirectory(opts.SecretsDirectory, tenantId, out connectionString))
+            if (TryResolveFromSecretsDirectory(opts.SecretsDirectory, tenantId, out var rawFromDir))
             {
-                return true;
+                return TryApplyTrustAndDestinationPolicies(tenantId, rawFromDir, opts, out connectionString);
             }
         }
 
@@ -30,12 +38,122 @@ public sealed class TenantConnectionResolver(IOptionsMonitor<TenantDatabasesOpti
                 configuredTenantId == tenantId &&
                 !string.IsNullOrWhiteSpace(entry.Value))
             {
-                connectionString = NormalizeConnectionString(entry.Value);
-                return !string.IsNullOrWhiteSpace(connectionString);
+                var normalized = NormalizeConnectionString(entry.Value);
+                return !string.IsNullOrWhiteSpace(normalized) &&
+                       TryApplyTrustAndDestinationPolicies(tenantId, normalized, opts, out connectionString);
             }
         }
 
         return false;
+    }
+
+    private bool TryApplyTrustAndDestinationPolicies(
+        Guid tenantId,
+        string normalizedConnectionString,
+        TenantDatabasesOptions opts,
+        out string finalConnectionString)
+    {
+        finalConnectionString = string.Empty;
+        NpgsqlConnectionStringBuilder builder;
+        try
+        {
+            builder = new NpgsqlConnectionStringBuilder(normalizedConnectionString);
+        }
+        catch (ArgumentException)
+        {
+            _logger.LogError("Cadena de conexión de tenant inválida para TenantId={TenantId}.", tenantId);
+            return false;
+        }
+
+        if (opts.EnforceDestinationPolicy && !ValidateDestination(tenantId, builder, opts))
+        {
+            return false;
+        }
+
+        if (opts.RequireVerifyFull && !ApplyVerifyFullTrust(tenantId, builder))
+        {
+            return false;
+        }
+
+        finalConnectionString = builder.ConnectionString;
+        return true;
+    }
+
+    private bool ValidateDestination(Guid tenantId, NpgsqlConnectionStringBuilder builder, TenantDatabasesOptions opts)
+    {
+        var host = builder.Host?.Trim() ?? string.Empty;
+        var expectedStandardHost = $"pg-{tenantId:N}-rw.{opts.ExpectedNamespace.Trim()}.{opts.ServiceDnsSuffix.Trim()}";
+        var matchesStandardHost = string.Equals(host, expectedStandardHost, StringComparison.OrdinalIgnoreCase);
+        var matchesLegacyHost = opts.LegacyLabException is not null && opts.LegacyLabException.MatchesConnection(tenantId, host);
+
+        if (!matchesStandardHost && !matchesLegacyHost)
+        {
+            _logger.LogError(
+                "Destino PostgreSQL rechazado por host no autorizado para TenantId={TenantId}.",
+                tenantId);
+            return false;
+        }
+
+        if (opts.AllowedPort > 0 && builder.Port != opts.AllowedPort)
+        {
+            _logger.LogError(
+                "Destino PostgreSQL rechazado por puerto no autorizado ({Port}) para TenantId={TenantId}.",
+                builder.Port,
+                tenantId);
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(opts.ExpectedDatabaseName) &&
+            !string.Equals(builder.Database?.Trim(), opts.ExpectedDatabaseName.Trim(), StringComparison.Ordinal))
+        {
+            _logger.LogError(
+                "Destino PostgreSQL rechazado por base de datos distinta a '{ExpectedDb}' para TenantId={TenantId}.",
+                opts.ExpectedDatabaseName,
+                tenantId);
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(opts.ExpectedUsername) &&
+            !string.Equals(builder.Username?.Trim(), opts.ExpectedUsername.Trim(), StringComparison.Ordinal))
+        {
+            _logger.LogError(
+                "Destino PostgreSQL rechazado por propietario distinto a '{ExpectedUser}' para TenantId={TenantId}.",
+                opts.ExpectedUsername,
+                tenantId);
+            return false;
+        }
+
+        return true;
+    }
+
+    private bool ApplyVerifyFullTrust(Guid tenantId, NpgsqlConnectionStringBuilder builder)
+    {
+        if (!string.IsNullOrWhiteSpace(builder.RootCertificate))
+        {
+            _logger.LogError(
+                "Se rechazó RootCertificate arbitrario embebido en DSN para TenantId={TenantId}.",
+                tenantId);
+            return false;
+        }
+
+        if (builder.SslMode is not (SslMode.Require or SslMode.VerifyCA or SslMode.VerifyFull))
+        {
+            _logger.LogError(
+                "Se rechazó SslMode inseguro ({SslMode}) en modo VerifyFull obligatorio para TenantId={TenantId}.",
+                builder.SslMode,
+                tenantId);
+            return false;
+        }
+
+        var host = builder.Host?.Trim() ?? string.Empty;
+        if (!_tlsTrustResolver.TryResolveTrust(tenantId, host, out var resolvedTrust) || resolvedTrust is null)
+        {
+            return false;
+        }
+
+        builder.SslMode = SslMode.VerifyFull;
+        builder.RootCertificate = resolvedTrust.CaCertificatePath;
+        return true;
     }
 
     public IReadOnlyCollection<Guid> ListConfiguredTenantIds()
