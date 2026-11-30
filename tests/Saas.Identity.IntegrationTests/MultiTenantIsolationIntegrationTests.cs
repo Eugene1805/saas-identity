@@ -421,12 +421,17 @@ public sealed class MultiTenantIsolationIntegrationTests(MultiPostgresFixture fi
                 new Metadata { { "x-internal-service-key", "wrong-key-value" } }).ResponseAsync);
         Assert.Equal(StatusCode.Unauthenticated, wrongHeaderEx.StatusCode);
 
-        // Si el servidor se instancia sin InternalGrpc:ApiKey válido, debe fallar cerrado incluso si el llamador envía cabecera.
+        // Si el servidor se instancia sin InternalGrpc válido, debe fallar cerrado incluso si el llamador envía cabecera.
         using var scope = factory.Services.CreateScope();
         var useCase = scope.ServiceProvider.GetRequiredService<ProvisionInitialClinicAdminUseCase>();
+        var invalidMaterial = new LoadedInternalGrpcMaterial(
+            requireTls: false,
+            serverCertificate: null,
+            provisioningKeyDigest: [],
+            directoryConsumerKeyDigests: new Dictionary<string, byte[]>());
         var misconfiguredService = new IdentityProvisioningGrpcService(
             useCase,
-            Options.Create(new InternalGrpcOptions { ApiKey = "" }),
+            new InternalServiceKeyAuthenticator(invalidMaterial),
             NullLogger<IdentityProvisioningGrpcService>.Instance);
 
         var failClosedEx = await Assert.ThrowsAsync<RpcException>(() =>

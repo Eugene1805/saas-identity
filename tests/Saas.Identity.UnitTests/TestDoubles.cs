@@ -51,6 +51,23 @@ internal sealed class InMemoryAccountRepo : IAccountRepository
         Task.FromResult(GetStore(scope).FirstOrDefault(a =>
             a.TenantId == scope.TenantId && a.Id == accountId));
 
+    public Task<IReadOnlyList<IdentityAccount>> FindByIdsInTenantAsync(
+        Guid tenantId,
+        IReadOnlyCollection<Guid> accountIds,
+        CancellationToken cancellationToken = default)
+    {
+        if (tenantId == Guid.Empty || accountIds.Count == 0)
+        {
+            return Task.FromResult<IReadOnlyList<IdentityAccount>>([]);
+        }
+
+        var idSet = accountIds.Where(id => id != Guid.Empty).ToHashSet();
+        var matches = GetStore(IdentityStoreScope.ForTenant(tenantId))
+            .Where(a => a.TenantId == tenantId && idSet.Contains(a.Id))
+            .ToList();
+        return Task.FromResult<IReadOnlyList<IdentityAccount>>(matches);
+    }
+
     public Task<IReadOnlyList<IdentityAccount>> ListByTenantAsync(
         Guid tenantId,
         CancellationToken cancellationToken = default) =>

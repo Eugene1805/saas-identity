@@ -1,5 +1,4 @@
 using System.IdentityModel.Tokens.Jwt;
-using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Saas.Identity.Api.Endpoints;
@@ -11,26 +10,31 @@ using Saas.Identity.Infrastructure.Security;
 
 var builder = WebApplication.CreateBuilder(args);
 
+var internalGrpcOptions = builder.Configuration.GetSection(InternalGrpcOptions.SectionName).Get<InternalGrpcOptions>() ?? new InternalGrpcOptions();
+var loadedInternalGrpcMaterial = internalGrpcOptions.ValidateAndLoadMaterial(builder.Environment.IsDevelopment());
+
 var httpPort = builder.Configuration.GetValue("Ports:Http", 8080);
 var grpcPort = builder.Configuration.GetValue("Ports:Grpc", 8082);
 builder.WebHost.ConfigureKestrel(options =>
 {
     options.ListenAnyIP(httpPort, listen => listen.Protocols = HttpProtocols.Http1);
-    options.ListenAnyIP(grpcPort, listen => listen.Protocols = HttpProtocols.Http2);
+    options.ListenAnyIP(grpcPort, listen =>
+    {
+        listen.Protocols = HttpProtocols.Http2;
+        if (loadedInternalGrpcMaterial.RequireTls)
+        {
+            listen.UseHttps(loadedInternalGrpcMaterial.ServerCertificate!);
+        }
+    });
 });
 
 builder.Services.AddIdentityInfrastructure(builder.Configuration);
 builder.Services.Configure<InternalGrpcOptions>(
     builder.Configuration.GetSection(InternalGrpcOptions.SectionName));
+builder.Services.AddSingleton(loadedInternalGrpcMaterial);
+builder.Services.AddSingleton<InternalServiceKeyAuthenticator>();
 builder.Services.AddGrpc();
 builder.Services.AddGrpcReflection();
-
-var internalGrpcOptions = builder.Configuration.GetSection(InternalGrpcOptions.SectionName).Get<InternalGrpcOptions>() ?? new InternalGrpcOptions();
-if (string.IsNullOrWhiteSpace(internalGrpcOptions.ApiKey) ||
-    Encoding.UTF8.GetByteCount(internalGrpcOptions.ApiKey) < 16)
-{
-    throw new InvalidOperationException("Configura InternalGrpc:ApiKey con al menos 16 bytes antes de iniciar saas-identity.");
-}
 
 JwtSecurityTokenHandler.DefaultMapInboundClaims = false;
 
@@ -78,6 +82,7 @@ app.MapHealthEndpoints();
 app.MapAuthEndpoints();
 app.MapStaffEndpoints();
 app.MapGrpcService<IdentityProvisioningGrpcService>();
+app.MapGrpcService<IdentityDirectoryGrpcService>();
 if (app.Environment.IsDevelopment() || app.Configuration.GetValue("OpenApi:Enabled", false))
 {
     app.MapGrpcReflectionService();

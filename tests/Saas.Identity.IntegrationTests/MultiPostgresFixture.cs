@@ -1,4 +1,6 @@
+using System.Net;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Testcontainers.PostgreSql;
@@ -18,17 +20,65 @@ public sealed class MultiPostgresFixture : IAsyncLifetime
     public const string ClinicRaceSlug = "clinica-carrera";
 
     public const string InternalGrpcKey = "IntegrationTestGrpcKey_32CharsMinimum!";
+    public const string PlatformDirectoryKey = "IntegrationTestPlatformDirectoryKey_32CharsMinimum!";
+    public const string ClinicalDirectoryKey = "IntegrationTestClinicalDirectoryKey_32CharsMinimum!";
     public const string RefreshTokenHmacKey = "IntegrationTestRefreshHmacKey_AtLeast32Bytes!";
     public const string SuperAdminPassword = "SuperAdminTestPass1!";
 
     public static readonly string JwtPrivateKeyPem;
     public static readonly string JwtPublicKeyPem;
+    private static readonly string TempCertDir;
+    public static readonly string GrpcCaCertPath;
+    public static readonly string GrpcServerCertPath;
+    public static readonly string GrpcServerKeyPath;
 
     static MultiPostgresFixture()
     {
         using var rsa = RSA.Create(2048);
         JwtPrivateKeyPem = rsa.ExportPkcs8PrivateKeyPem();
         JwtPublicKeyPem = rsa.ExportSubjectPublicKeyInfoPem();
+
+        TempCertDir = Path.Combine(Path.GetTempPath(), $"vital-id-grpc-tls-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(TempCertDir);
+        GrpcCaCertPath = Path.Combine(TempCertDir, "ca.crt");
+        GrpcServerCertPath = Path.Combine(TempCertDir, "server.crt");
+        GrpcServerKeyPath = Path.Combine(TempCertDir, "server.key");
+        CreateSignedServerCertificates(GrpcCaCertPath, GrpcServerCertPath, GrpcServerKeyPath, "localhost");
+    }
+
+    internal static void CreateSignedServerCertificates(
+        string caCertPath,
+        string serverCertPath,
+        string serverKeyPath,
+        params string[] dnsNames)
+    {
+        using var caKey = RSA.Create(2048);
+        var caReq = new CertificateRequest("CN=vital-identity-test-ca", caKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        caReq.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
+        caReq.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign, true));
+        var now = DateTimeOffset.UtcNow;
+        using var caCert = caReq.CreateSelfSigned(now.AddMinutes(-5), now.AddDays(5));
+        File.WriteAllText(caCertPath, caCert.ExportCertificatePem());
+
+        using var srvKey = RSA.Create(2048);
+        var srvReq = new CertificateRequest($"CN={dnsNames[0]}", srvKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        srvReq.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
+        srvReq.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyEncipherment, true));
+        srvReq.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension([new Oid("1.3.6.1.5.5.7.3.1")], false));
+        var san = new SubjectAlternativeNameBuilder();
+        foreach (var dns in dnsNames)
+        {
+            san.AddDnsName(dns);
+        }
+
+        san.AddIpAddress(IPAddress.Loopback);
+        srvReq.CertificateExtensions.Add(san.Build());
+
+        var serial = RandomNumberGenerator.GetBytes(16);
+        serial[0] &= 0x7F;
+        using var srvCert = srvReq.Create(caCert, now.AddMinutes(-5), now.AddDays(2), serial);
+        File.WriteAllText(serverCertPath, srvCert.ExportCertificatePem());
+        File.WriteAllText(serverKeyPath, srvKey.ExportPkcs8PrivateKeyPem());
     }
 
     private readonly List<PostgreSqlContainer> _containers = [];
@@ -97,7 +147,12 @@ public sealed class MultiPostgresFixture : IAsyncLifetime
                 ["Jwt:PrivateKeyPem"] = JwtPrivateKeyPem,
                 ["Jwt:PublicKeyPem"] = JwtPublicKeyPem,
                 ["Jwt:RefreshTokenHmacKey"] = RefreshTokenHmacKey,
-                ["InternalGrpc:ApiKey"] = overrideGrpcApiKey,
+                ["InternalGrpc:RequireTls"] = "true",
+                ["InternalGrpc:ServerCertificatePath"] = GrpcServerCertPath,
+                ["InternalGrpc:ServerPrivateKeyPath"] = GrpcServerKeyPath,
+                ["InternalGrpc:ProvisioningApiKey"] = overrideGrpcApiKey,
+                ["InternalGrpc:DirectoryConsumerKeys:Platform"] = PlatformDirectoryKey,
+                ["InternalGrpc:DirectoryConsumerKeys:Clinical"] = ClinicalDirectoryKey,
                 ["Email:Mode"] = "LogOnly",
                 ["Platform:Mode"] = "Local",
                 ["SeedDemoData"] = "true",
@@ -147,6 +202,10 @@ public sealed class MultiPostgresFixture : IAsyncLifetime
     public async Task DisposeAsync()
     {
         await Task.WhenAll(_containers.Select(c => c.DisposeAsync().AsTask()));
+        if (Directory.Exists(TempCertDir))
+        {
+            Directory.Delete(TempCertDir, recursive: true);
+        }
     }
 
     private static PostgreSqlContainer BuildPostgres(string database, string username, string password) =>

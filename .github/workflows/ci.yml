@@ -115,6 +115,15 @@ jobs:
           CI_JWT_PUBLIC_PEM=$(cat "${CI_KEY_DIR}/jwt-public.pem")
           CI_REFRESH_HMAC_KEY=$(openssl rand -hex 32)
           CI_GRPC_KEY=$(openssl rand -hex 24)
+          CI_CLINICAL_DIR_KEY=$(openssl rand -hex 24)
+
+          openssl req -x509 -newkey rsa:2048 -nodes \
+            -keyout "${CI_KEY_DIR}/grpc-server.key" \
+            -out "${CI_KEY_DIR}/grpc-server.crt" \
+            -days 2 \
+            -subj "/CN=saas-identity-ci" \
+            -addext "subjectAltName=DNS:saas-identity-ci,DNS:localhost,IP:127.0.0.1" >/dev/null 2>&1
+          chmod 644 "${CI_KEY_DIR}/grpc-server.crt" "${CI_KEY_DIR}/grpc-server.key"
 
           docker network create saas-identity-ci-net
 
@@ -170,6 +179,7 @@ jobs:
             --security-opt=no-new-privileges:true \
             -p 127.0.0.1:8080:8080 \
             -p 127.0.0.1:8082:8082 \
+            -v "${CI_KEY_DIR}:/etc/vital/grpc-tls:ro" \
             -e ASPNETCORE_ENVIRONMENT=Development \
             -e ConnectionStrings__IdentityGlobalDb="Host=saas-identity-ci-global-db;Port=5432;Database=vital_identity_global;Username=vital_identity_global;Password=${GLOBAL_PASS}" \
             -e TenantDatabases__Connections__10000000-0000-0000-0000-000000000001="Host=saas-identity-ci-norte-db;Port=5432;Database=vital_identity_norte;Username=vital_identity_norte;Password=${NORTE_PASS}" \
@@ -182,7 +192,11 @@ jobs:
             -e Jwt__RefreshTokenHmacKey="${CI_REFRESH_HMAC_KEY}" \
             -e Ports__Http=8080 \
             -e Ports__Grpc=8082 \
-            -e InternalGrpc__ApiKey="${CI_GRPC_KEY}" \
+            -e InternalGrpc__RequireTls=true \
+            -e InternalGrpc__ServerCertificatePath=/etc/vital/grpc-tls/grpc-server.crt \
+            -e InternalGrpc__ServerPrivateKeyPath=/etc/vital/grpc-tls/grpc-server.key \
+            -e InternalGrpc__ProvisioningApiKey="${CI_GRPC_KEY}" \
+            -e InternalGrpc__DirectoryConsumerKeys__Clinical="${CI_CLINICAL_DIR_KEY}" \
             -e Email__Mode=LogOnly \
             -e Platform__Mode=Local \
             -e SeedDemoData=true \
@@ -224,11 +238,21 @@ jobs:
 
           docker run --rm \
             --network saas-identity-ci-net \
+            -v "${CI_KEY_DIR}/grpc-server.crt:/etc/vital/ca.crt:ro" \
             fullstorydev/grpcurl:latest \
-            -plaintext \
+            -cacert /etc/vital/ca.crt \
             -H "x-internal-service-key: ${CI_GRPC_KEY}" \
             -d '{"tenant_id":"10000000-0000-0000-0000-000000000003","provisioning_request_id":"prov-ci-aurora-001","clinic_slug":"clinica-aurora","clinic_name":"Unidad Clinica Aurora","admin_full_name":"Mtro. Ernesto Cardenas","admin_email":"admin@aurora.vital.demo"}' \
             saas-identity-ci:8082 vital.platform_identity.v1.IdentityProvisioningService/ProvisionInitialClinicAdmin
+
+          docker run --rm \
+            --network saas-identity-ci-net \
+            -v "${CI_KEY_DIR}/grpc-server.crt:/etc/vital/ca.crt:ro" \
+            fullstorydev/grpcurl:latest \
+            -cacert /etc/vital/ca.crt \
+            -H "x-internal-service-key: ${CI_CLINICAL_DIR_KEY}" \
+            -d '{"tenant_id":"10000000-0000-0000-0000-000000000001","specialist_id":"20000000-0000-0000-0000-000000000003"}' \
+            saas-identity-ci:8082 vital.identity_directory.v1.IdentityDirectoryService/GetSpecialist
 
       - name: Save validated image artifact (main push only)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'

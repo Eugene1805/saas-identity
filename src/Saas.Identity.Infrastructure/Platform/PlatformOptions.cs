@@ -16,7 +16,8 @@ public sealed class PlatformOptions
     public const string SectionName = "Platform";
 
     public string Mode { get; init; } = "Local";
-    public string GrpcAddress { get; init; } = "http://platform-api:8092";
+    public string GrpcAddress { get; init; } = "https://platform-api:8092";
+    public string ServerCaCertificatePath { get; init; } = string.Empty;
     public string InternalServiceKey { get; init; } = string.Empty;
     public int TimeoutSeconds { get; init; } = 3;
     public bool SimulateUnavailable { get; init; }

@@ -19,6 +19,11 @@ public interface IAccountRepository
         Guid accountId,
         CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<IdentityAccount>> FindByIdsInTenantAsync(
+        Guid tenantId,
+        IReadOnlyCollection<Guid> accountIds,
+        CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<IdentityAccount>> ListByTenantAsync(
         Guid tenantId,
         CancellationToken cancellationToken = default);
