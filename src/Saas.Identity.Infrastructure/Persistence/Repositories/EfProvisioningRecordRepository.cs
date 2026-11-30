@@ -8,6 +8,7 @@ namespace Saas.Identity.Infrastructure.Persistence.Repositories;
 
 internal sealed class EfProvisioningRecordRepository(
     ITenantDbContextFactory tenantDbContextFactory,
+    ITenantDatabaseMigratorPort tenantDatabaseMigrator,
     TenantDataSourcePool dataSourcePool) : IProvisioningRecordRepository
 {
     public async Task<T> ExecuteWithTenantLockAsync<T>(
@@ -74,12 +75,14 @@ internal sealed class EfProvisioningRecordRepository(
     {
         return TenantPersistenceHelper.ExecuteAsync(
             tenantDbContextFactory,
+            tenantDatabaseMigrator,
             tenantId,
             db => db.ProvisioningRecords
                 .AsNoTracking()
                 .FirstOrDefaultAsync(
                     p => p.TenantId == tenantId && p.ProvisioningRequestId == provisioningRequestId,
-                    cancellationToken));
+                    cancellationToken),
+            cancellationToken);
     }
 
     public Task<ProvisioningRecord?> FindAnyByTenantAsync(
@@ -88,10 +91,12 @@ internal sealed class EfProvisioningRecordRepository(
     {
         return TenantPersistenceHelper.ExecuteAsync(
             tenantDbContextFactory,
+            tenantDatabaseMigrator,
             tenantId,
             db => db.ProvisioningRecords
                 .AsNoTracking()
-                .FirstOrDefaultAsync(p => p.TenantId == tenantId, cancellationToken));
+                .FirstOrDefaultAsync(p => p.TenantId == tenantId, cancellationToken),
+            cancellationToken);
     }
 
     public Task<ProvisioningInsertOutcome> AddWithAccountAsync(
@@ -107,31 +112,51 @@ internal sealed class EfProvisioningRecordRepository(
 
         return TenantPersistenceHelper.ExecuteAsync(
             tenantDbContextFactory,
+            tenantDatabaseMigrator,
             tenantId,
             async db =>
             {
-                await db.Accounts.AddAsync(account, cancellationToken);
-                await db.ProvisioningRecords.AddAsync(record, cancellationToken);
+                var strategy = db.Database.CreateExecutionStrategy();
+                return await strategy.ExecuteAsync(async () =>
+                {
+                    await using var tx = await db.Database.BeginTransactionAsync(cancellationToken);
+                    db.ChangeTracker.Clear();
+                    await db.Accounts.AddAsync(account, cancellationToken);
+                    await db.ProvisioningRecords.AddAsync(record, cancellationToken);
 
-                try
-                {
-                    await db.SaveChangesAsync(cancellationToken);
-                    return ProvisioningInsertOutcome.Inserted;
-                }
-                catch (DbUpdateException ex) when (ex.InnerException is PostgresException pg &&
-                                                   pg.SqlState == PostgresErrorCodes.UniqueViolation)
-                {
-                    return pg.ConstraintName switch
+                    try
                     {
-                        "ux_provisioning_records_request_id" => ProvisioningInsertOutcome.DuplicateRequestId,
-                        "ux_provisioning_records_tenant_id" => ProvisioningInsertOutcome.TenantAlreadyProvisioned,
-                        "ux_accounts_tenant_email" => ProvisioningInsertOutcome.DuplicateEmail,
-                        _ => throw new InvalidOperationException(
-                            $"Violación de restricción única no esperada en aprovisionamiento: {pg.ConstraintName}",
-                            ex),
-                    };
-                }
-            });
+                        await db.SaveChangesAsync(cancellationToken);
+                        await db.TenantMetadata
+                            .Where(m =>
+                                m.SingletonId == 1 &&
+                                m.TenantId == tenantId &&
+                                m.InitialProvisioningRequestId == null)
+                            .ExecuteUpdateAsync(
+                                setters => setters.SetProperty(
+                                    m => m.InitialProvisioningRequestId,
+                                    record.ProvisioningRequestId),
+                                cancellationToken);
+                        await tx.CommitAsync(cancellationToken);
+                        return ProvisioningInsertOutcome.Inserted;
+                    }
+                    catch (DbUpdateException ex) when (ex.InnerException is PostgresException pg &&
+                                                       pg.SqlState == PostgresErrorCodes.UniqueViolation)
+                    {
+                        await tx.RollbackAsync(cancellationToken);
+                        return pg.ConstraintName switch
+                        {
+                            "ux_provisioning_records_request_id" => ProvisioningInsertOutcome.DuplicateRequestId,
+                            "ux_provisioning_records_tenant_id" => ProvisioningInsertOutcome.TenantAlreadyProvisioned,
+                            "ux_accounts_tenant_email" => ProvisioningInsertOutcome.DuplicateEmail,
+                            _ => throw new InvalidOperationException(
+                                $"Violacion de restriccion unica no esperada en aprovisionamiento: {pg.ConstraintName}",
+                                ex),
+                        };
+                    }
+                });
+            },
+            cancellationToken);
     }
 
     public Task UpdateAsync(
@@ -146,6 +171,7 @@ internal sealed class EfProvisioningRecordRepository(
 
         return TenantPersistenceHelper.ExecuteAsync(
             tenantDbContextFactory,
+            tenantDatabaseMigrator,
             tenantId,
             async db =>
             {
@@ -154,7 +180,8 @@ internal sealed class EfProvisioningRecordRepository(
                     cancellationToken);
                 db.Entry(tracked).CurrentValues.SetValues(record);
                 await db.SaveChangesAsync(cancellationToken);
-            });
+            },
+            cancellationToken);
     }
 
     public Task UpdateWithAccountAsync(
@@ -165,11 +192,12 @@ internal sealed class EfProvisioningRecordRepository(
     {
         if (record.TenantId != tenantId || account.TenantId != tenantId)
         {
-            throw new InvalidOperationException("La actualización de aprovisionamiento no coincide con el tenant indicado.");
+            throw new InvalidOperationException("La actualizacion de aprovisionamiento no coincide con el tenant indicado.");
         }
 
         return TenantPersistenceHelper.ExecuteAsync(
             tenantDbContextFactory,
+            tenantDatabaseMigrator,
             tenantId,
             async db =>
             {
@@ -184,6 +212,7 @@ internal sealed class EfProvisioningRecordRepository(
                 db.Entry(trackedRecord).CurrentValues.SetValues(record);
 
                 await db.SaveChangesAsync(cancellationToken);
-            });
+            },
+            cancellationToken);
     }
 }

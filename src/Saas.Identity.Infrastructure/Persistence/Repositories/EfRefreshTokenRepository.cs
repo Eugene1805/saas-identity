@@ -8,7 +8,8 @@ namespace Saas.Identity.Infrastructure.Persistence.Repositories;
 
 internal sealed class EfRefreshTokenRepository(
     IDbContextFactory<GlobalIdentityDbContext> globalDbContextFactory,
-    ITenantDbContextFactory tenantDbContextFactory) : IRefreshTokenRepository
+    ITenantDbContextFactory tenantDbContextFactory,
+    ITenantDatabaseMigratorPort tenantDatabaseMigrator) : IRefreshTokenRepository
 {
     public async Task<RefreshTokenSession?> FindByTokenHashAsync(
         IdentityStoreScope scope,
@@ -26,12 +27,14 @@ internal sealed class EfRefreshTokenRepository(
         var tenantId = scope.TenantId!.Value;
         return await TenantPersistenceHelper.ExecuteAsync(
             tenantDbContextFactory,
+            tenantDatabaseMigrator,
             tenantId,
             db => db.RefreshTokens
                 .AsNoTracking()
                 .FirstOrDefaultAsync(
                     r => r.TenantId == tenantId && r.TokenHash == tokenHash,
-                    cancellationToken));
+                    cancellationToken),
+            cancellationToken);
     }
 
     public async Task AddAsync(
@@ -52,12 +55,14 @@ internal sealed class EfRefreshTokenRepository(
         var tenantId = scope.TenantId!.Value;
         await TenantPersistenceHelper.ExecuteAsync(
             tenantDbContextFactory,
+            tenantDatabaseMigrator,
             tenantId,
             async db =>
             {
                 await db.RefreshTokens.AddAsync(session, cancellationToken);
                 await db.SaveChangesAsync(cancellationToken);
-            });
+            },
+            cancellationToken);
     }
 
     public async Task UpdateAsync(
@@ -81,6 +86,7 @@ internal sealed class EfRefreshTokenRepository(
         var tenantId = scope.TenantId!.Value;
         await TenantPersistenceHelper.ExecuteAsync(
             tenantDbContextFactory,
+            tenantDatabaseMigrator,
             tenantId,
             async db =>
             {
@@ -89,7 +95,8 @@ internal sealed class EfRefreshTokenRepository(
                     cancellationToken);
                 db.Entry(tracked).CurrentValues.SetValues(session);
                 await db.SaveChangesAsync(cancellationToken);
-            });
+            },
+            cancellationToken);
     }
 
     public async Task RotateAsync(
@@ -116,6 +123,7 @@ internal sealed class EfRefreshTokenRepository(
         var tenantId = scope.TenantId!.Value;
         await TenantPersistenceHelper.ExecuteAsync(
             tenantDbContextFactory,
+            tenantDatabaseMigrator,
             tenantId,
             async db =>
             {
@@ -125,7 +133,8 @@ internal sealed class EfRefreshTokenRepository(
                 db.Entry(trackedPrevious).CurrentValues.SetValues(previousSession);
                 await db.RefreshTokens.AddAsync(newSession, cancellationToken);
                 await db.SaveChangesAsync(cancellationToken);
-            });
+            },
+            cancellationToken);
     }
 
     public async Task RevokeAllForAccountAsync(
@@ -158,6 +167,7 @@ internal sealed class EfRefreshTokenRepository(
         var tenantId = scope.TenantId!.Value;
         await TenantPersistenceHelper.ExecuteAsync(
             tenantDbContextFactory,
+            tenantDatabaseMigrator,
             tenantId,
             async db =>
             {
@@ -175,14 +185,15 @@ internal sealed class EfRefreshTokenRepository(
                 }
 
                 await db.SaveChangesAsync(cancellationToken);
-            });
+            },
+            cancellationToken);
     }
 
     private static void EnsureScopeMatch(IdentityStoreScope scope, RefreshTokenSession session)
     {
         if (session.TenantId != scope.TenantId)
         {
-            throw new InvalidOperationException("El ámbito del refresh token no coincide con la base de datos seleccionada.");
+            throw new InvalidOperationException("El ambito del refresh token no coincide con la base de datos seleccionada.");
         }
     }
 }

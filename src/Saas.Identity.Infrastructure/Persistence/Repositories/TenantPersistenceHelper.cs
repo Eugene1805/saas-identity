@@ -39,11 +39,14 @@ internal static class TenantPersistenceHelper
 
     public static async Task<T> ExecuteAsync<T>(
         ITenantDbContextFactory factory,
+        ITenantDatabaseMigratorPort migrator,
         Guid tenantId,
-        Func<TenantIdentityDbContext, Task<T>> operation)
+        Func<TenantIdentityDbContext, Task<T>> operation,
+        CancellationToken cancellationToken = default)
     {
         try
         {
+            await migrator.VerifyBoundTenantAsync(tenantId, cancellationToken);
             await using var dbContext = factory.CreateDbContext(tenantId);
             return await operation(dbContext);
         }
@@ -61,17 +64,21 @@ internal static class TenantPersistenceHelper
 
     public static async Task ExecuteAsync(
         ITenantDbContextFactory factory,
+        ITenantDatabaseMigratorPort migrator,
         Guid tenantId,
-        Func<TenantIdentityDbContext, Task> operation)
+        Func<TenantIdentityDbContext, Task> operation,
+        CancellationToken cancellationToken = default)
     {
         await ExecuteAsync(
             factory,
+            migrator,
             tenantId,
             async dbContext =>
             {
                 await operation(dbContext);
                 return true;
-            });
+            },
+            cancellationToken);
     }
 
     public static bool IsConnectivityFailure(Exception exception)

@@ -72,7 +72,8 @@ public sealed class ProvisionInitialClinicAdminUseCase(
                     ct),
                 cancellationToken);
         }
-        catch (TenantDatabaseUnavailableException)
+        catch (TenantDatabaseUnavailableException ex)
+            when (string.Equals(ex.ErrorCode, "TENANT_DATABASE_UNAVAILABLE", StringComparison.Ordinal))
         {
             return Result.Failure<ProvisionInitialClinicAdminResult>(AuthenticationPolicy.TenantDatabaseUnavailable);
         }

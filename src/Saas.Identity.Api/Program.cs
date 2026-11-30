@@ -28,7 +28,7 @@ builder.WebHost.ConfigureKestrel(options =>
     });
 });
 
-builder.Services.AddIdentityInfrastructure(builder.Configuration);
+builder.Services.AddIdentityInfrastructure(builder.Configuration, builder.Environment.IsProduction());
 builder.Services.Configure<InternalGrpcOptions>(
     builder.Configuration.GetSection(InternalGrpcOptions.SectionName));
 builder.Services.AddSingleton(loadedInternalGrpcMaterial);

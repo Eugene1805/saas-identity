@@ -49,11 +49,12 @@ public sealed class GrpcTenantAccessStateAdapter(
         }
 
         Metadata? headers = null;
-        if (!string.IsNullOrWhiteSpace(opts.InternalServiceKey))
+        var resolvedKey = opts.ResolveInternalServiceKey();
+        if (!string.IsNullOrWhiteSpace(resolvedKey))
         {
             headers = new Metadata
             {
-                { "x-internal-service-key", opts.InternalServiceKey },
+                { "x-internal-service-key", resolvedKey },
             };
         }
 

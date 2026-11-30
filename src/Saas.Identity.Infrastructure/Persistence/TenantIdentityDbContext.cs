@@ -11,6 +11,7 @@ public sealed class TenantIdentityDbContext(DbContextOptions<TenantIdentityDbCon
     public DbSet<RefreshTokenSession> RefreshTokens => Set<RefreshTokenSession>();
     public DbSet<RoleAuditEntry> RoleAuditEntries => Set<RoleAuditEntry>();
     public DbSet<ProvisioningRecord> ProvisioningRecords => Set<ProvisioningRecord>();
+    public DbSet<TenantMetadataRow> TenantMetadata => Set<TenantMetadataRow>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -19,5 +20,6 @@ public sealed class TenantIdentityDbContext(DbContextOptions<TenantIdentityDbCon
         modelBuilder.ApplyConfiguration(new TenantRefreshTokenSessionConfiguration());
         modelBuilder.ApplyConfiguration(new RoleAuditEntryConfiguration());
         modelBuilder.ApplyConfiguration(new ProvisioningRecordConfiguration());
+        modelBuilder.ApplyConfiguration(new TenantMetadataConfiguration());
     }
 }
