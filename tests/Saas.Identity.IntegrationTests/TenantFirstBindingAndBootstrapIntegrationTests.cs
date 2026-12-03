@@ -14,6 +14,7 @@ using Saas.Identity.Infrastructure.Persistence.Tenancy;
 
 namespace Saas.Identity.IntegrationTests;
 
+[Collection(IdentityPostgresIntegrationCollection.CollectionName)]
 public sealed class TenantFirstBindingAndBootstrapIntegrationTests(MultiPostgresFixture fixture)
     : IClassFixture<MultiPostgresFixture>
 {

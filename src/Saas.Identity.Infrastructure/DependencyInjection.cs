@@ -7,6 +7,7 @@ using Saas.Contracts.PlatformIdentity.V1;
 using Saas.Identity.Application.Ports;
 using Saas.Identity.Application.UseCases.Auth;
 using Saas.Identity.Application.UseCases.Directory;
+using Saas.Identity.Application.UseCases.Metrics;
 using Saas.Identity.Application.UseCases.Provisioning;
 using Saas.Identity.Application.UseCases.Staff;
 using Saas.Identity.Infrastructure.Email;
@@ -90,6 +91,7 @@ public static class DependencyInjection
         services.AddScoped<IAccountRepository, EfAccountRepository>();
         services.AddScoped<IRefreshTokenRepository, EfRefreshTokenRepository>();
         services.AddScoped<IProvisioningRecordRepository, EfProvisioningRecordRepository>();
+        services.AddScoped<IPlatformAccountMetricsRepository, EfPlatformAccountMetricsRepository>();
 
         if (string.Equals(platformOptions.Mode, "Grpc", StringComparison.OrdinalIgnoreCase))
         {
@@ -135,6 +137,7 @@ public static class DependencyInjection
         services.AddScoped<UpdateStaffRoleUseCase>();
         services.AddScoped<UpdateStaffStatusUseCase>();
         services.AddScoped<UpdateAuxiliaryLinksUseCase>();
+        services.AddScoped<GetPlatformEnabledAccountsMetricUseCase>();
 
         return services;
     }

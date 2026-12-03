@@ -127,7 +127,10 @@ internal static class TlsTestPkiHelper
         return new ContainerBuilder("postgres:17-alpine")
             .WithPortBinding(5432, assignRandomHostPort: true)
             .WithCommand("sh", "-c", startupScript.Replace("\r\n", "\n", StringComparison.Ordinal))
-            .WithWaitStrategy(Wait.ForUnixContainer().UntilMessageIsLogged("database system is ready to accept connections"))
+            .WithWaitStrategy(
+                Wait.ForUnixContainer()
+                    .UntilMessageIsLogged("database system is ready to accept connections")
+                    .UntilInternalTcpPortIsAvailable(5432))
             .Build();
     }
 
