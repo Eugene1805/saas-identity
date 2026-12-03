@@ -81,6 +81,7 @@ app.MapIdentityOpenApi();
 app.MapHealthEndpoints();
 app.MapAuthEndpoints();
 app.MapStaffEndpoints();
+app.MapMetricsEndpoints();
 app.MapGrpcService<IdentityProvisioningGrpcService>();
 app.MapGrpcService<IdentityDirectoryGrpcService>();
 if (app.Environment.IsDevelopment() || app.Configuration.GetValue("OpenApi:Enabled", false))

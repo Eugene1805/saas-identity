@@ -22,6 +22,7 @@ using ProtoTenantState = Saas.Contracts.PlatformIdentity.V1.TenantOperationalSta
 
 namespace Saas.Identity.IntegrationTests;
 
+[Collection(IdentityPostgresIntegrationCollection.CollectionName)]
 public sealed class IdentityInteroperabilityTlsIntegrationTests(MultiPostgresFixture fixture)
     : IClassFixture<MultiPostgresFixture>
 {
@@ -108,6 +109,14 @@ public sealed class IdentityInteroperabilityTlsIntegrationTests(MultiPostgresFix
                     listen.Protocols = HttpProtocols.Http2;
                     listen.UseHttps(loadedMaterial.ServerCertificate!);
                 });
+                if (Socket.OSSupportsIPv6)
+                {
+                    options.Listen(IPAddress.IPv6Loopback, grpcPort, listen =>
+                    {
+                        listen.Protocols = HttpProtocols.Http2;
+                        listen.UseHttps(loadedMaterial.ServerCertificate!);
+                    });
+                }
             });
 
             builder.Services.AddIdentityInfrastructure(builder.Configuration);

@@ -81,7 +81,8 @@ internal sealed class IdentityOpenApiDocumentTransformer(
 
             var isProtected = string.Equals(pathKey, "/v1/auth/me", StringComparison.Ordinal) ||
                 string.Equals(pathKey, "/v1/auth/change-password", StringComparison.Ordinal) ||
-                pathKey.StartsWith("/v1/staff", StringComparison.Ordinal);
+                pathKey.StartsWith("/v1/staff", StringComparison.Ordinal) ||
+                pathKey.StartsWith("/v1/metrics", StringComparison.Ordinal);
 
             if (!isProtected)
             {

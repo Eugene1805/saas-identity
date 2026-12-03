@@ -27,22 +27,26 @@ public sealed class MultiPostgresFixture : IAsyncLifetime
 
     public static readonly string JwtPrivateKeyPem;
     public static readonly string JwtPublicKeyPem;
-    private static readonly string TempCertDir;
-    public static readonly string GrpcCaCertPath;
-    public static readonly string GrpcServerCertPath;
-    public static readonly string GrpcServerKeyPath;
 
     static MultiPostgresFixture()
     {
         using var rsa = RSA.Create(2048);
         JwtPrivateKeyPem = rsa.ExportPkcs8PrivateKeyPem();
         JwtPublicKeyPem = rsa.ExportSubjectPublicKeyInfoPem();
+    }
 
-        TempCertDir = Path.Combine(Path.GetTempPath(), $"vital-id-grpc-tls-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(TempCertDir);
-        GrpcCaCertPath = Path.Combine(TempCertDir, "ca.crt");
-        GrpcServerCertPath = Path.Combine(TempCertDir, "server.crt");
-        GrpcServerKeyPath = Path.Combine(TempCertDir, "server.key");
+    private readonly string _tempCertDir;
+    public string GrpcCaCertPath { get; }
+    public string GrpcServerCertPath { get; }
+    public string GrpcServerKeyPath { get; }
+
+    public MultiPostgresFixture()
+    {
+        _tempCertDir = Path.Combine(Path.GetTempPath(), $"vital-id-grpc-tls-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(_tempCertDir);
+        GrpcCaCertPath = Path.Combine(_tempCertDir, "ca.crt");
+        GrpcServerCertPath = Path.Combine(_tempCertDir, "server.crt");
+        GrpcServerKeyPath = Path.Combine(_tempCertDir, "server.key");
         CreateSignedServerCertificates(GrpcCaCertPath, GrpcServerCertPath, GrpcServerKeyPath, "localhost");
     }
 
@@ -202,9 +206,9 @@ public sealed class MultiPostgresFixture : IAsyncLifetime
     public async Task DisposeAsync()
     {
         await Task.WhenAll(_containers.Select(c => c.DisposeAsync().AsTask()));
-        if (Directory.Exists(TempCertDir))
+        if (Directory.Exists(_tempCertDir))
         {
-            Directory.Delete(TempCertDir, recursive: true);
+            Directory.Delete(_tempCertDir, recursive: true);
         }
     }
 
@@ -214,4 +218,10 @@ public sealed class MultiPostgresFixture : IAsyncLifetime
             .WithUsername(username)
             .WithPassword(password)
             .Build();
+}
+
+[CollectionDefinition(CollectionName)]
+public sealed class IdentityPostgresIntegrationCollection
+{
+    public const string CollectionName = "IdentityPostgresIntegration";
 }

@@ -16,6 +16,7 @@ using Saas.Identity.Domain.ValueObjects;
 
 namespace Saas.Identity.IntegrationTests;
 
+[Collection(IdentityPostgresIntegrationCollection.CollectionName)]
 public sealed class MultiTenantIsolationIntegrationTests(MultiPostgresFixture fixture)
     : IClassFixture<MultiPostgresFixture>
 {

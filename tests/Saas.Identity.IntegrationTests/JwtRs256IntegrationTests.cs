@@ -39,6 +39,21 @@ public sealed class Rs256PostgresFixture : IAsyncLifetime
     }
 
     private readonly List<PostgreSqlContainer> _containers = [];
+    private readonly string _tempCertDir;
+
+    public string GrpcCaCertPath { get; }
+    public string GrpcServerCertPath { get; }
+    public string GrpcServerKeyPath { get; }
+
+    public Rs256PostgresFixture()
+    {
+        _tempCertDir = Path.Combine(Path.GetTempPath(), $"vital-id-rs256-grpc-tls-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(_tempCertDir);
+        GrpcCaCertPath = Path.Combine(_tempCertDir, "ca.crt");
+        GrpcServerCertPath = Path.Combine(_tempCertDir, "server.crt");
+        GrpcServerKeyPath = Path.Combine(_tempCertDir, "server.key");
+        MultiPostgresFixture.CreateSignedServerCertificates(GrpcCaCertPath, GrpcServerCertPath, GrpcServerKeyPath, "localhost");
+    }
 
     public string GlobalDbConnectionString { get; private set; } = string.Empty;
     public string TenantDbConnectionString { get; private set; } = string.Empty;
@@ -88,8 +103,8 @@ public sealed class Rs256PostgresFixture : IAsyncLifetime
                 ["Jwt:PublicKeyPem"] = JwtPublicKeyPem,
                 ["Jwt:RefreshTokenHmacKey"] = RefreshTokenHmacKey,
                 ["InternalGrpc:RequireTls"] = "true",
-                ["InternalGrpc:ServerCertificatePath"] = MultiPostgresFixture.GrpcServerCertPath,
-                ["InternalGrpc:ServerPrivateKeyPath"] = MultiPostgresFixture.GrpcServerKeyPath,
+                ["InternalGrpc:ServerCertificatePath"] = GrpcServerCertPath,
+                ["InternalGrpc:ServerPrivateKeyPath"] = GrpcServerKeyPath,
                 ["InternalGrpc:ApiKey"] = InternalGrpcKey,
                 ["Email:Mode"] = "LogOnly",
                 ["Platform:Mode"] = "Local",
@@ -121,9 +136,14 @@ public sealed class Rs256PostgresFixture : IAsyncLifetime
     public async Task DisposeAsync()
     {
         await Task.WhenAll(_containers.Select(c => c.DisposeAsync().AsTask()));
+        if (Directory.Exists(_tempCertDir))
+        {
+            Directory.Delete(_tempCertDir, recursive: true);
+        }
     }
 }
 
+[Collection(IdentityPostgresIntegrationCollection.CollectionName)]
 public sealed class JwtRs256IntegrationTests(Rs256PostgresFixture fixture)
     : IClassFixture<Rs256PostgresFixture>
 {
