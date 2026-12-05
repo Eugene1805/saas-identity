@@ -232,5 +232,5 @@ public static class StaffManagementPolicy
             CanPrescribe: role == OrgRole.ESPECIALISTA && requested.CanPrescribe,
             CanRegisterPatients: requested.CanRegisterPatients,
             CanAssignInitialPrimary: (role == OrgRole.ADMIN_CLINICA || role == OrgRole.AUXILIAR) && requested.CanAssignInitialPrimary,
-            CanUploadStudies: role == OrgRole.AUXILIAR && requested.CanUploadStudies);
+            CanUploadStudies: role == OrgRole.ESPECIALISTA && requested.CanUploadStudies);
 }

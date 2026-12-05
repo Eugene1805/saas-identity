@@ -174,7 +174,7 @@ internal static class AuthEndpoints
             })
             .WithName("GetCurrentAccount")
             .WithSummary("Consultar perfil de la cuenta autenticada vigente")
-            .WithDescription("Valida el Access Token JWT Bearer y reconfirma vigencia de cuenta y clínica.")
+            .WithDescription("Reconfirma la vigencia de la cuenta y la clínica. Para auxiliares, devuelve los nombres de sus especialistas vinculados activos.")
             .RequireAuthorization()
             .Produces<AccountProfileDto>(StatusCodes.Status200OK)
             .Produces(StatusCodes.Status401Unauthorized)
