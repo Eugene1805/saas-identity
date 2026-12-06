@@ -278,7 +278,7 @@ public sealed class IdentityInteroperabilityTlsIntegrationTests(MultiPostgresFix
                 Assert.True(auxCtx.MustChangePassword);
                 Assert.True(auxCtx.Permissions.CanRegisterPatients);
                 Assert.True(auxCtx.Permissions.CanAssignInitialPrimary);
-                Assert.True(auxCtx.Permissions.CanUploadStudies);
+                Assert.False(auxCtx.Permissions.CanUploadStudies);
                 Assert.False(auxCtx.Permissions.CanPrescribe);
                 Assert.Equal([specActiveId.ToString("D")], auxCtx.LinkedSpecialistIds);
 

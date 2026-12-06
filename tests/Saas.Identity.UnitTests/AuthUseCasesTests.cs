@@ -14,6 +14,45 @@ public sealed class AuthUseCasesTests
     private static JwtTokenIssuerAdapter CreateJwtIssuer() => TestJwtHelper.CreateJwtIssuer();
 
     [Fact]
+    public async Task CurrentAuxiliaryProfile_ProjectsOnlyActiveLinkedSpecialistsInTheSameClinic()
+    {
+        var repository = new InMemoryAccountRepo();
+        var platform = new FakeTenantPort();
+        var now = DateTimeOffset.Parse("2026-11-21T14:00:00Z");
+        platform.BySlug["clinica-norte"] = new TenantAccessState(
+            NorteId, "clinica-norte", "Clínica Norte", TenantOperationalState.ACTIVA, true, 8, "2026-11-21T08:00:00-06:00");
+        IdentityAccount Account(Guid tenantId, string name, OrgRole role, bool active = true, bool mustChangePassword = false) =>
+            IdentityAccount.Create(Guid.NewGuid(), tenantId, name, Guid.NewGuid() + "@example.test",
+                "synthetic-hash", role, active, null, null, StaffPermissions.None, null, now, mustChangePassword);
+
+        var linked = Account(NorteId, "Especialista vinculado", OrgRole.ESPECIALISTA);
+        var disabled = Account(NorteId, "Especialista inactivo", OrgRole.ESPECIALISTA, active: false);
+        var unrelated = Account(NorteId, "Especialista ajeno", OrgRole.ESPECIALISTA);
+        var foreign = Account(ValleId, "Otro tenant", OrgRole.ESPECIALISTA);
+        var admin = Account(NorteId, "Administradora", OrgRole.ADMIN_CLINICA);
+        var auxiliary = Account(NorteId, "Auxiliar", OrgRole.AUXILIAR);
+        var temporary = Account(NorteId, "Auxiliar temporal", OrgRole.AUXILIAR, mustChangePassword: true);
+        auxiliary.UpdateLinkedSpecialists([linked.Id, disabled.Id, foreign.Id, admin.Id]);
+        temporary.UpdateLinkedSpecialists([linked.Id]);
+        foreach (var account in new[] { linked, disabled, unrelated, foreign, admin, auxiliary, temporary })
+        {
+            repository.Seed(account);
+        }
+
+        var useCase = new GetCurrentAccountUseCase(repository, platform);
+        var scope = IdentityStoreScope.ForTenant(NorteId);
+        var result = await useCase.ExecuteAsync(scope, auxiliary.Id);
+        Assert.True(result.IsSuccess);
+        Assert.Equal(new LinkedSpecialistSummaryDto(linked.Id, linked.FullName), Assert.Single(result.Value.LinkedSpecialists!));
+        Assert.Contains(disabled.Id, result.Value.LinkedSpecialistIds);
+        Assert.Null((await useCase.ExecuteAsync(scope, admin.Id)).Value.LinkedSpecialists);
+        Assert.Empty((await useCase.ExecuteAsync(scope, temporary.Id)).Value.LinkedSpecialists!);
+
+        auxiliary.UpdateLinkedSpecialists([]);
+        Assert.Empty((await useCase.ExecuteAsync(scope, auxiliary.Id)).Value.LinkedSpecialists!);
+    }
+
+    [Fact]
     public async Task LoginClinic_IssuesJwtAndPersistsHashedRefreshTokenInGmt6()
     {
         var clock = new FakeClock(DateTimeOffset.Parse("2026-11-21T14:00:00Z")); // 08:00:00-06:00

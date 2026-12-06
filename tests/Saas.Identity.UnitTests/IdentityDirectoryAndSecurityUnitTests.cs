@@ -7,6 +7,7 @@ using Saas.Identity.Api.Grpc;
 using Saas.Identity.Application.Ports;
 using Saas.Identity.Application.UseCases.Directory;
 using Saas.Identity.Domain.Entities;
+using Saas.Identity.Domain.Policies;
 using Saas.Identity.Domain.ValueObjects;
 using Saas.Identity.Infrastructure.Persistence.Tenancy;
 using Saas.Identity.Infrastructure.Platform;
@@ -15,6 +16,18 @@ namespace Saas.Identity.UnitTests;
 
 public sealed class IdentityDirectoryAndSecurityUnitTests
 {
+    [Theory]
+    [InlineData(OrgRole.ESPECIALISTA, true)]
+    [InlineData(OrgRole.AUXILIAR, false)]
+    [InlineData(OrgRole.ADMIN_CLINICA, false)]
+    [InlineData(OrgRole.SUPER_ADMIN, false)]
+    public void StudyUploadPermission_IsGrantedOnlyToSpecialistsWhenRequested(OrgRole role, bool expected)
+    {
+        var requested = StaffPermissions.None with { CanUploadStudies = true };
+        Assert.Equal(expected, StaffManagementPolicy.SanitizePermissionsForRole(role, requested).CanUploadStudies);
+        Assert.False(StaffManagementPolicy.SanitizePermissionsForRole(role, StaffPermissions.None).CanUploadStudies);
+    }
+
     private static readonly Guid TenantA = Guid.Parse("10000000-0000-0000-0000-0000000000a1");
     private static readonly Guid TenantB = Guid.Parse("10000000-0000-0000-0000-0000000000b2");
 

@@ -38,7 +38,12 @@ public sealed record AccountProfileDto(
     ProfessionalAttribution? ProfessionalAttribution,
     StaffPermissions Permissions,
     IReadOnlyList<Guid> LinkedSpecialistIds,
-    string CreatedAtGmt6);
+    string CreatedAtGmt6)
+{
+    public IReadOnlyList<LinkedSpecialistSummaryDto>? LinkedSpecialists { get; init; }
+}
+
+public sealed record LinkedSpecialistSummaryDto(Guid Id, string FullName);
 
 public sealed record AuthTenantSummaryDto(
     Guid TenantId,
